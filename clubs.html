@@ -1400,9 +1400,11 @@
                 try {
                     const response = await fetch(`${API_URL}/clubs/${encodeURIComponent(activeDashboardClubName)}/content`, {
                         method: 'PUT',
-                        headers: { 'Content-Type': 'application/json' },
+                        headers: {
+                            'Content-Type': 'application/json',
+                            Authorization: `Bearer ${loggedInUser.token}`
+                        },
                         body: JSON.stringify({
-                            userId: loggedInUser.id,
                             sectionTitle,
                             headline,
                             description

@@ -691,7 +691,7 @@
 
         if (data.success) {
           showMessage('Login successful! Redirecting...', 'success');
-          localStorage.setItem('user', JSON.stringify(data.user));
+          localStorage.setItem('user', JSON.stringify({ ...data.user, token: data.token }));
           setTimeout(() => window.location.href = 'index.html', 1500);
         } else {
           showMessage(data.message || 'Login failed', 'error');
@@ -729,7 +729,7 @@
 
         if (data.success) {
           showMessage('Admin login successful! Redirecting...', 'success');
-          localStorage.setItem('user', JSON.stringify(data.admin));
+          localStorage.setItem('user', JSON.stringify({ ...data.admin, token: data.token }));
           setTimeout(() => window.location.href = 'index.html', 1500);
         } else {
           showMessage(data.message || 'Login failed', 'error');
@@ -768,7 +768,7 @@
 
         if (data.success) {
           showMessage('President login successful! Redirecting...', 'success');
-          localStorage.setItem('user', JSON.stringify(data.president || data.user));
+          localStorage.setItem('user', JSON.stringify({ ...(data.president || data.user), token: data.token }));
           setTimeout(() => window.location.href = 'index.html', 1500);
         } else {
           showMessage(data.message || 'Login failed', 'error');

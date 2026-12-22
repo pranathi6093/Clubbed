@@ -669,9 +669,9 @@
 
       const isPresident = currentUser.role === 'president';
       const isAdmin = currentUser.role === 'admin';
-      const currentUserId = currentUser.id || currentUser._id || currentUser.userId || null;
+      const authHeader = { Authorization: `Bearer ${currentUser.token}` };
 
-      if (!currentUserId) {
+      if (!currentUser.token) {
         localStorage.removeItem('user');
         window.location.href = 'login.html';
         return;
@@ -907,8 +907,8 @@
 
         try {
           const response = await fetch(
-            `${API_URL}/bookings/slots?userId=${encodeURIComponent(currentUserId)}&venueName=${encodeURIComponent(venues[selectedVenue])}&bookingDate=${encodeURIComponent(selectedDate.toISOString())}`,
-            { cache: 'no-store' }
+            `${API_URL}/bookings/slots?venueName=${encodeURIComponent(venues[selectedVenue])}&bookingDate=${encodeURIComponent(selectedDate.toISOString())}`,
+            { cache: 'no-store', headers: authHeader }
           );
           const data = await parseJsonSafe(response);
 
@@ -1037,9 +1037,8 @@
         try {
           const response = await fetch(`${API_URL}/bookings`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...authHeader },
             body: JSON.stringify({
-              userId: currentUserId,
               clubName: currentUser.clubName || 'Chiptech',
               venueName: venues[selectedVenue],
               bookingDate: selectedDate.toISOString(),
@@ -1080,7 +1079,7 @@
         pendingRequestsGrid.innerHTML = '<div class="pending-meta">Loading pending requests...</div>';
 
         try {
-          const response = await fetch(`${API_URL}/bookings/pending?userId=${encodeURIComponent(currentUserId)}`);
+          const response = await fetch(`${API_URL}/bookings/pending`, { headers: authHeader });
           const data = await parseJsonSafe(response);
 
           if (!response.ok || !data || !data.success) {
@@ -1135,8 +1134,8 @@
         try {
           const response = await fetch(`${API_URL}/bookings/${bookingId}/status`, {
             method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ userId: currentUserId, status })
+            headers: { 'Content-Type': 'application/json', ...authHeader },
+            body: JSON.stringify({ status })
           });
 
           const data = await parseJsonSafe(response);
