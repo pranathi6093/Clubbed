@@ -1,0 +1,124 @@
+# Clubbed
+
+A campus club management platform for RV University. Students browse clubs, events and announcements in one place, club presidents request venues, and an admin approves or denies those requests.
+
+Built as a team project for an agile software development course.
+
+![Clubbed home page](docs/images/home.png)
+
+## Features
+
+- **Three separate logins** for students, club presidents and admins, with passwords hashed using bcrypt
+- **Venue booking**: pick a date, one of four venues and an hourly slot between 9 AM and 6 PM
+- **Approval workflow**: a president's request stays pending until an admin approves or denies it, while an admin's own booking is confirmed straight away
+- **Conflict checks**: a slot that is pending or booked can't be requested again, and a denied slot opens up again
+- **Club dashboards** with sections for the team, events, media, achievements and more. Presidents get edit controls for their own club only, and admins for every club
+- **Events and announcements pages** for campus activities, volunteer calls and club recruitment
+
+| Choosing a slot (president) | Approving requests (admin) |
+| --- | --- |
+| ![Hourly slots shown as available, booked or pending](docs/images/venue-slots.png) | ![Pending booking requests with approve and deny buttons](docs/images/booking-approvals.png) |
+
+![Club dashboard with edit controls](docs/images/club-dashboard.png)
+
+*Screenshots use demo accounts and demo bookings.*
+
+## User roles
+
+| | Student | President | Admin |
+| --- | :---: | :---: | :---: |
+| Browse clubs, events and announcements | Yes | Yes | Yes |
+| Edit club dashboard sections | No | Own club | Any club |
+| Book a venue | No | Needs approval | Confirmed directly |
+| Approve or deny requests | No | No | Yes |
+
+Clubs, events and announcements can also be viewed without logging in.
+
+## Tech stack
+
+- **Backend:** Node.js, Express 5, MongoDB with Mongoose, bcrypt
+- **Frontend:** HTML, CSS and JavaScript, with Tailwind CSS, Alpine.js and Vanta.js loaded from CDNs
+- **Tooling:** Docker, Docker Compose, GitHub Actions
+
+## Running it locally
+
+You need Node.js 20.19 or newer and MongoDB running on your machine.
+
+```bash
+git clone https://github.com/pranathi6093/clubbed.git
+cd clubbed
+npm install
+cp .env.example .env
+```
+
+Set these values in `.env`:
+
+```
+MONGODB_URI=mongodb://127.0.0.1:27017/clubbed
+PORT=3000
+```
+
+Then start the server and open http://localhost:3000:
+
+```bash
+npm start
+```
+
+Keep the port at 3000, because some pages call the API at that address.
+
+Or run the app and MongoDB together with Docker:
+
+```bash
+docker compose up --build
+```
+
+### Demo accounts
+
+These are created on first start, for local use only. The password for all three is `password123`.
+
+| Role | Username | Other fields |
+| --- | --- | --- |
+| Admin | `superadmin` | |
+| President | `chiptech_prez` | Club: Chiptech |
+| Student | `testuser` | Course: BTech, Year: 2 |
+
+## API
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| POST | `/api/user/signup` | Create a student account |
+| POST | `/api/user/login` | Student login |
+| POST | `/api/president/login` | President login |
+| POST | `/api/admin/login` | Admin login |
+| POST | `/api/admin/signup` | Create an admin or president account |
+| POST | `/api/bookings` | Request or confirm a booking |
+| GET | `/api/bookings/slots` | Taken slots for a venue and date |
+| GET | `/api/bookings/pending` | Pending requests (admin) |
+| PUT | `/api/bookings/:id/status` | Approve or reject a request (admin) |
+| PUT | `/api/clubs/:clubName/content` | Update a club dashboard section |
+| GET | `/api/health` | Health check |
+
+## Tests
+
+```bash
+python test_app.py      # checks project files and server.js source, no server needed
+node test-signup.js     # signs up and logs in against a running local server
+```
+
+`test-signup.js` creates a fixed username, so it passes once per database.
+
+## Limitations
+
+This is a course project and isn't ready for production.
+
+- There are no login sessions or tokens. The API checks the role of the user ID sent with each request, but doesn't verify who sent it.
+- The admin and president signup endpoint is open to anyone who can reach the server.
+- Events, announcements and club details are written into the pages. Dashboard edits are saved to MongoDB but aren't loaded back after a refresh.
+- Booking conflicts are checked in code, without a unique database index, so two requests at the same instant could both succeed.
+
+## Next steps
+
+- Add sessions or JWTs and restrict admin signup
+- Load clubs, events and announcements from MongoDB
+- Add a unique index for active bookings
+- Replace the source checks with API tests
