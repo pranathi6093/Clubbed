@@ -67,8 +67,6 @@ Then start the server and open http://localhost:3000:
 npm start
 ```
 
-Keep the port at 3000, because some pages call the API at that address.
-
 Or run the app and MongoDB together with Docker:
 
 ```bash
@@ -77,13 +75,22 @@ docker compose up --build
 
 ### Demo accounts
 
-These are created on first start, for local use only. The password for all three is `password123`.
+These are created on first start. On your own machine, the password for all three is `password123`, unless you set `ADMIN_PASSWORD`. A hosted copy never gives the admin that password.
 
 | Role | Username | Other fields |
 | --- | --- | --- |
 | Admin | `superadmin` | |
 | President | `chiptech_prez` | Club: Chiptech |
 | Student | `testuser` | Course: BTech, Year: 2 |
+
+## Hosting it
+
+`render.yaml` sets the app up as a free web service on [Render](https://render.com), with a free [MongoDB Atlas](https://www.mongodb.com/atlas) database.
+
+1. Create a free Atlas cluster and database user, and allow network access from anywhere (`0.0.0.0/0`) or from the outbound IP ranges Render lists for the service.
+2. In Render, choose **New > Blueprint**, connect this repository and paste the Atlas connection string as `MONGODB_URI`.
+
+Render generates `JWT_SECRET` and `ADMIN_PASSWORD`. Both are listed under **Environment** in the Render dashboard.
 
 ## How login works
 
@@ -123,7 +130,7 @@ node test-signup.js     # signs up and logs in against a running local server
 
 This is a course project and isn't ready for production.
 
-- The demo accounts, including the admin, are created automatically with a known password, so they must be changed before hosting the app.
+- The demo student and president logins are public, so anyone can request bookings with them.
 - Login tokens are kept in the browser's local storage, and logging out removes the token there but doesn't cancel it on the server.
 - Events, announcements and club details are written into the pages. Dashboard edits are saved to MongoDB but aren't loaded back after a refresh.
 - Booking conflicts are checked in code, without a unique database index, so two requests at the same instant could both succeed.

@@ -1,0 +1,23 @@
+# Render setup: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: clubbed
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "24"
+      - key: MONGODB_URI # Asked for once, during setup
+        sync: false
+      - key: MONGODB_DB
+        value: clubbed
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_PASSWORD # Random. Find it under Environment in the Render dashboard
+        generateValue: true
