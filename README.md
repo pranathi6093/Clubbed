@@ -8,7 +8,7 @@ Built as a team project for an agile software development course.
 
 ## Features
 
-- **Three separate logins** for students, club presidents and admins, with passwords hashed using bcrypt
+- **Three separate logins** for students, club presidents and admins, using bcrypt password hashing and signed login tokens (JWT)
 - **Venue booking**: pick a date, one of four venues and an hourly slot between 9 AM and 6 PM
 - **Approval workflow**: a president's request stays pending until an admin approves or denies it, while an admin's own booking is confirmed straight away
 - **Conflict checks**: a slot that is pending or booked can't be requested again, and a denied slot opens up again
@@ -36,7 +36,7 @@ Clubs, events and announcements can also be viewed without logging in.
 
 ## Tech stack
 
-- **Backend:** Node.js, Express 5, MongoDB with Mongoose, bcrypt
+- **Backend:** Node.js, Express 5, MongoDB with Mongoose, bcrypt, JSON Web Tokens
 - **Frontend:** HTML, CSS and JavaScript, with Tailwind CSS, Alpine.js and Vanta.js loaded from CDNs
 - **Tooling:** Docker, Docker Compose, GitHub Actions
 
@@ -56,7 +56,10 @@ Set these values in `.env`:
 ```
 MONGODB_URI=mongodb://127.0.0.1:27017/clubbed
 PORT=3000
+JWT_SECRET=replace-with-long-random-text
 ```
+
+`JWT_SECRET` signs the login tokens. If you leave it out, the app still runs, but everyone has to log in again when the server restarts.
 
 Then start the server and open http://localhost:3000:
 
@@ -82,7 +85,16 @@ These are created on first start, for local use only. The password for all three
 | President | `chiptech_prez` | Club: Chiptech |
 | Student | `testuser` | Course: BTech, Year: 2 |
 
+## How login works
+
+1. A user logs in with their username and password. The server compares the password with the bcrypt hash in MongoDB.
+2. If it matches, the server returns a token that contains the user's ID, is signed with a secret only the server knows, and expires after a day.
+3. The browser sends that token with every request to a protected route.
+4. The server checks the signature, loads the user from MongoDB and checks their role. An edited or expired token gets a 401 error, and the wrong role gets a 403.
+
 ## API
+
+Every route needs a login token in the `Authorization: Bearer <token>` header, except signup, the three logins and the health check.
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
@@ -90,12 +102,12 @@ These are created on first start, for local use only. The password for all three
 | POST | `/api/user/login` | Student login |
 | POST | `/api/president/login` | President login |
 | POST | `/api/admin/login` | Admin login |
-| POST | `/api/admin/signup` | Create an admin or president account |
-| POST | `/api/bookings` | Request or confirm a booking |
-| GET | `/api/bookings/slots` | Taken slots for a venue and date |
+| POST | `/api/admin/signup` | Create an admin or president account (admin) |
+| POST | `/api/bookings` | Request or confirm a booking (president, admin) |
+| GET | `/api/bookings/slots` | Taken slots for a venue and date (president, admin) |
 | GET | `/api/bookings/pending` | Pending requests (admin) |
 | PUT | `/api/bookings/:id/status` | Approve or reject a request (admin) |
-| PUT | `/api/clubs/:clubName/content` | Update a club dashboard section |
+| PUT | `/api/clubs/:clubName/content` | Update a club dashboard section (president, admin) |
 | GET | `/api/health` | Health check |
 
 ## Tests
@@ -111,14 +123,13 @@ node test-signup.js     # signs up and logs in against a running local server
 
 This is a course project and isn't ready for production.
 
-- There are no login sessions or tokens. The API checks the role of the user ID sent with each request, but doesn't verify who sent it.
-- The admin and president signup endpoint is open to anyone who can reach the server.
+- The demo accounts, including the admin, are created automatically with a known password, so they must be changed before hosting the app.
+- Login tokens are kept in the browser's local storage, and logging out removes the token there but doesn't cancel it on the server.
 - Events, announcements and club details are written into the pages. Dashboard edits are saved to MongoDB but aren't loaded back after a refresh.
 - Booking conflicts are checked in code, without a unique database index, so two requests at the same instant could both succeed.
 
 ## Next steps
 
-- Add sessions or JWTs and restrict admin signup
 - Load clubs, events and announcements from MongoDB
 - Add a unique index for active bookings
 - Replace the source checks with API tests

@@ -1,6 +1,8 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const bcrypt = require('bcrypt');
+const crypto = require('crypto');
+const jwt = require('jsonwebtoken');
 const cors = require('cors');
 const bodyParser = require('body-parser');
 const path = require('path');
@@ -8,6 +10,13 @@ require('dotenv').config();
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+
+// Secret used to sign login tokens. Without one in .env, a random secret is
+// used, so everyone has to log in again whenever the server restarts.
+const JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
+if (!process.env.JWT_SECRET) {
+  console.warn('[SYS] JWT_SECRET is not set. Logins will reset when the server restarts.');
+}
 
 // Middleware
 app.use(cors());
@@ -192,6 +201,50 @@ async function initializeDatabase() {
   }
 }
 
+// ============ AUTHENTICATION ============
+function createToken(user) {
+  return jwt.sign({ userId: user._id.toString() }, JWT_SECRET, { expiresIn: '1d' });
+}
+
+// Checks the login token and loads the user from the database, so the role
+// always comes from the server and never from the request.
+async function requireLogin(req, res, next) {
+  const [scheme, token] = (req.headers.authorization || '').split(' ');
+
+  let payload;
+  try {
+    if (scheme !== 'Bearer') {
+      throw new Error('Missing token');
+    }
+    payload = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+  } catch (error) {
+    return res.status(401).json({ success: false, message: 'Please log in again' });
+  }
+
+  try {
+    const user = await User.findById(payload.userId).populate('clubId');
+    if (!user) {
+      return res.status(401).json({ success: false, message: 'Please log in again' });
+    }
+    req.user = user;
+    return next();
+  } catch (error) {
+    console.error('Authentication error:', error);
+    return res.status(500).json({ success: false, message: 'Server error' });
+  }
+}
+
+// Use after requireLogin to allow only certain roles.
+function requireRole(roles, message) {
+  return (req, res, next) => {
+    if (!roles.includes(req.user.role)) {
+      console.warn(`[AUTH] Unauthorized access attempt - ${req.method} ${req.path} by role: ${req.user.role}`);
+      return res.status(403).json({ success: false, message });
+    }
+    return next();
+  };
+}
+
 // ============ USER SIGNUP ============
 app.post('/api/user/signup', async (req, res) => {
   try {
@@ -285,6 +338,7 @@ app.post('/api/user/login', async (req, res) => {
     return res.status(200).json({
       success: true,
       message: 'Login successful',
+      token: createToken(user),
       user: {
         id: user._id,
         username: user.username,
@@ -341,6 +395,7 @@ app.post('/api/admin/login', async (req, res) => {
     return res.status(200).json({
       success: true,
       message: 'Admin login successful',
+      token: createToken(admin),
       admin: {
         id: admin._id,
         username: admin.username,
@@ -410,6 +465,7 @@ app.post('/api/president/login', async (req, res) => {
     return res.status(200).json({
       success: true,
       message: 'President login successful',
+      token: createToken(president),
       president: {
         id: president._id,
         username: president.username,
@@ -428,8 +484,8 @@ app.post('/api/president/login', async (req, res) => {
   }
 });
 
-// ============ ADMIN/PRESIDENT SIGNUP (Optional helper route) ============
-app.post('/api/admin/signup', async (req, res) => {
+// ============ ADMIN/PRESIDENT SIGNUP (admins only) ============
+app.post('/api/admin/signup', requireLogin, requireRole(['admin'], 'Only admins can create admin or president accounts'), async (req, res) => {
   try {
     const { admin_username, admin_password, role, club } = req.body;
 
@@ -487,27 +543,15 @@ app.post('/api/admin/signup', async (req, res) => {
 });
 
 // ============ BOOKING ROUTES ============
-app.post('/api/bookings', async (req, res) => {
+app.post('/api/bookings', requireLogin, requireRole(['president', 'admin'], 'Only presidents or admins can create bookings'), async (req, res) => {
   try {
-    const { userId, venueName, bookingDate, timeSlotIndex, clubName } = req.body;
+    const requester = req.user;
+    const { venueName, bookingDate, timeSlotIndex, clubName } = req.body;
 
-    if (!userId || !venueName || !bookingDate || timeSlotIndex === undefined) {
+    if (!venueName || !bookingDate || timeSlotIndex === undefined) {
       return res.status(400).json({
         success: false,
-        message: 'userId, venueName, bookingDate and timeSlotIndex are required'
-      });
-    }
-
-    if (!mongoose.Types.ObjectId.isValid(String(userId))) {
-      return res.status(400).json({ success: false, message: 'Invalid userId' });
-    }
-
-    const requester = await User.findById(userId).populate('clubId');
-    if (!requester || !['president', 'admin'].includes(requester.role)) {
-      console.warn(`[AUTH] Unauthorized access attempt - User tried to create booking without required role`);
-      return res.status(403).json({
-        success: false,
-        message: 'Only presidents or admins can create bookings'
+        message: 'venueName, bookingDate and timeSlotIndex are required'
       });
     }
 
@@ -570,7 +614,7 @@ app.post('/api/bookings', async (req, res) => {
       status: targetStatus
     });
 
-    console.log(`[ACTION] Booking requested - User ID: ${userId}, Venue Name: ${venueName}`);
+    console.log(`[ACTION] Booking requested - User ID: ${requester._id}, Venue Name: ${venueName}`);
     return res.status(201).json({
       success: true,
       message: isAdmin ? 'Booking confirmed successfully.' : 'Booking requested. Pending Admin approval.',
@@ -582,24 +626,8 @@ app.post('/api/bookings', async (req, res) => {
   }
 });
 
-app.get('/api/bookings/pending', async (req, res) => {
+app.get('/api/bookings/pending', requireLogin, requireRole(['admin'], 'Only admins can view pending bookings'), async (req, res) => {
   try {
-    const { userId } = req.query;
-
-    if (!userId) {
-      return res.status(400).json({ success: false, message: 'userId is required' });
-    }
-
-    if (!mongoose.Types.ObjectId.isValid(String(userId))) {
-      return res.status(400).json({ success: false, message: 'Invalid userId' });
-    }
-
-    const adminUser = await User.findById(userId);
-    if (!adminUser || adminUser.role !== 'admin') {
-      console.warn(`[AUTH] Unauthorized access attempt - User tried to view pending bookings without admin role`);
-      return res.status(403).json({ success: false, message: 'Only admins can view pending bookings' });
-    }
-
     const bookings = await Booking.find({ status: 'pending' })
       .populate('venueId', 'name')
       .populate('clubId', 'name')
@@ -613,27 +641,14 @@ app.get('/api/bookings/pending', async (req, res) => {
   }
 });
 
-app.get('/api/bookings/slots', async (req, res) => {
+app.get('/api/bookings/slots', requireLogin, requireRole(['admin', 'president'], 'Only admins or presidents can view booked slots'), async (req, res) => {
   try {
-    const { userId, venueName, bookingDate } = req.query;
+    const { venueName, bookingDate } = req.query;
 
-    if (!userId || !venueName || !bookingDate) {
+    if (!venueName || !bookingDate) {
       return res.status(400).json({
         success: false,
-        message: 'userId, venueName and bookingDate are required'
-      });
-    }
-
-    if (!mongoose.Types.ObjectId.isValid(String(userId))) {
-      return res.status(400).json({ success: false, message: 'Invalid userId' });
-    }
-
-    const viewer = await User.findById(userId);
-    if (!viewer || !['admin', 'president'].includes(viewer.role)) {
-      console.warn(`[AUTH] Unauthorized access attempt - User tried to view booking slots without required role`);
-      return res.status(403).json({
-        success: false,
-        message: 'Only admins or presidents can view booked slots'
+        message: 'venueName and bookingDate are required'
       });
     }
 
@@ -662,31 +677,21 @@ app.get('/api/bookings/slots', async (req, res) => {
   }
 });
 
-app.put('/api/bookings/:id/status', async (req, res) => {
+app.put('/api/bookings/:id/status', requireLogin, requireRole(['admin'], 'Only admins can update booking status'), async (req, res) => {
   try {
     const { id } = req.params;
-    const { userId, status } = req.body;
+    const { status } = req.body;
 
-    if (!userId || !status) {
-      return res.status(400).json({ success: false, message: 'userId and status are required' });
+    if (!status) {
+      return res.status(400).json({ success: false, message: 'status is required' });
     }
 
     if (!['approved', 'rejected'].includes(status)) {
       return res.status(400).json({ success: false, message: 'status must be approved or rejected' });
     }
 
-    if (!mongoose.Types.ObjectId.isValid(String(userId))) {
-      return res.status(400).json({ success: false, message: 'Invalid userId' });
-    }
-
     if (!mongoose.Types.ObjectId.isValid(String(id))) {
       return res.status(400).json({ success: false, message: 'Invalid booking id' });
-    }
-
-    const adminUser = await User.findById(userId);
-    if (!adminUser || adminUser.role !== 'admin') {
-      console.warn(`[AUTH] Unauthorized access attempt - User tried to update booking status without admin role`);
-      return res.status(403).json({ success: false, message: 'Only admins can update booking status' });
     }
 
     const booking = await Booking.findById(id);
@@ -705,24 +710,16 @@ app.put('/api/bookings/:id/status', async (req, res) => {
   }
 });
 
-app.put('/api/clubs/:clubName/content', async (req, res) => {
+app.put('/api/clubs/:clubName/content', requireLogin, requireRole(['admin', 'president'], 'Only admins or presidents can update club content'), async (req, res) => {
   try {
     const { clubName } = req.params;
-    const { userId, sectionTitle, headline, description } = req.body;
+    const requester = req.user;
+    const { sectionTitle, headline, description } = req.body;
 
-    if (!userId || !clubName || !sectionTitle) {
+    if (!clubName || !sectionTitle) {
       return res.status(400).json({
         success: false,
-        message: 'userId, clubName and sectionTitle are required'
-      });
-    }
-
-    const requester = await User.findById(userId).populate('clubId');
-    if (!requester || !['admin', 'president'].includes(requester.role)) {
-      console.warn(`[AUTH] Unauthorized access attempt - User tried to update club content without required role`);
-      return res.status(403).json({
-        success: false,
-        message: 'Only admins or presidents can update club content'
+        message: 'clubName and sectionTitle are required'
       });
     }
 
