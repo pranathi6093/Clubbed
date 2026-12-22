@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const cors = require('cors');
 const bodyParser = require('body-parser');
+const { rateLimit } = require('express-rate-limit');
 const path = require('path');
 require('dotenv').config();
 
@@ -18,8 +19,30 @@ if (!process.env.JWT_SECRET) {
   console.warn('[SYS] JWT_SECRET is not set. Logins will reset when the server restarts.');
 }
 
+// A hosted server must have its own admin password. On a laptop, the demo
+// password is used unless ADMIN_PASSWORD is set.
+const isProduction = process.env.NODE_ENV === 'production';
+const DEMO_PASSWORD = 'password123';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || (isProduction ? null : DEMO_PASSWORD);
+
+// The venues and hourly slots (9 AM to 6 PM) shown on the booking page
+const VENUES = ['Satyajit Ray Hall', 'Homi J Bhabha Hall', 'Multipurpose Hall', 'Grand Stairs'];
+const SLOT_COUNT = 9;
+
 // Middleware
+if (isProduction) {
+  // The host's proxy sits in front of the app, so read the visitor's IP from it
+  app.set('trust proxy', 1);
+}
 app.use(cors());
+app.use('/api', rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 300,
+  skip: (req) => req.path === '/health', // the host checks this route all the time
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many requests. Please try again in a few minutes.' }
+}));
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: true }));
 app.use(express.static(__dirname));
@@ -28,7 +51,7 @@ app.use(express.static(__dirname));
 const mongoUri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/clubbed';
 
 mongoose
-  .connect(mongoUri)
+  .connect(mongoUri, process.env.MONGODB_DB ? { dbName: process.env.MONGODB_DB } : {})
   .then(async () => {
     console.log('[SYS] Connected to MongoDB successfully');
     await initializeDatabase();
@@ -129,48 +152,19 @@ const Booking = mongoose.model('Booking', bookingSchema);
 
 async function initializeDatabase() {
   try {
-    const adminExists = await User.findOne({ username: 'superadmin' });
     let chiptechClub = await Club.findOne({ name: 'Chiptech' });
     if (!chiptechClub) {
       chiptechClub = await Club.create({ name: 'Chiptech' });
     }
 
-    const hashedPassword = await bcrypt.hash('password123', 10);
+    await setUpAdmin();
 
-    if (!adminExists) {
-      await User.create({
-        username: 'superadmin',
-        password: hashedPassword,
-        role: 'admin'
-      });
-
-      const presidentUser = await User.create({
-        username: 'chiptech_prez',
-        password: hashedPassword,
-        role: 'president',
-        clubId: chiptechClub._id
-      });
-
-      await User.create({
-        username: 'testuser',
-        password: hashedPassword,
-        course: 'BTech',
-        year: '2',
-        role: 'user'
-      });
-
-      chiptechClub.presidentId = presidentUser._id;
-      await chiptechClub.save();
-      console.log('Database initialized with default test accounts');
-      return;
-    }
-
-    // Keep existing environments stable but self-heal test users needed for login.
+    // Create the demo accounts if they are missing, and repair the club link if needed.
     let presidentUser = await User.findOne({ username: 'chiptech_prez' });
     if (!presidentUser) {
       presidentUser = await User.create({
         username: 'chiptech_prez',
-        password: hashedPassword,
+        password: await bcrypt.hash(DEMO_PASSWORD, 10),
         role: 'president',
         clubId: chiptechClub._id
       });
@@ -185,7 +179,7 @@ async function initializeDatabase() {
     if (!testUser) {
       await User.create({
         username: 'testuser',
-        password: hashedPassword,
+        password: await bcrypt.hash(DEMO_PASSWORD, 10),
         course: 'BTech',
         year: '2',
         role: 'user'
@@ -198,6 +192,31 @@ async function initializeDatabase() {
     }
   } catch (error) {
     console.error('Database initialization failed:', error);
+  }
+}
+
+// Creates the superadmin account. If ADMIN_PASSWORD is set, it is always the
+// admin's password, so changing the setting changes the login.
+async function setUpAdmin() {
+  const admin = await User.findOne({ username: 'superadmin' });
+
+  if (!admin) {
+    if (!ADMIN_PASSWORD) {
+      console.warn('[SYS] ADMIN_PASSWORD is not set, so no admin account was created.');
+      return;
+    }
+    await User.create({
+      username: 'superadmin',
+      password: await bcrypt.hash(ADMIN_PASSWORD, 10),
+      role: 'admin'
+    });
+    return;
+  }
+
+  if (process.env.ADMIN_PASSWORD && !(await bcrypt.compare(ADMIN_PASSWORD, admin.password))) {
+    admin.password = await bcrypt.hash(ADMIN_PASSWORD, 10);
+    await admin.save();
+    console.log('[SYS] Admin password updated from ADMIN_PASSWORD');
   }
 }
 
@@ -553,6 +572,10 @@ app.post('/api/bookings', requireLogin, requireRole(['president', 'admin'], 'Onl
         success: false,
         message: 'venueName, bookingDate and timeSlotIndex are required'
       });
+    }
+
+    if (!VENUES.includes(venueName) || !Number.isInteger(timeSlotIndex) || timeSlotIndex < 0 || timeSlotIndex >= SLOT_COUNT) {
+      return res.status(400).json({ success: false, message: 'Unknown venue or time slot' });
     }
 
     const isAdmin = requester.role === 'admin';
