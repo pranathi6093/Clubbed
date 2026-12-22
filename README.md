@@ -4,6 +4,10 @@ A campus club management platform for RV University. Students browse clubs, even
 
 Built as a team project for an agile software development course.
 
+**Live demo:** https://clubbed.onrender.com
+
+The demo runs on a free plan, so the first load can take about a minute. To try venue booking, use **President Login** with username `chiptech_prez`, password `password123` and club **Chiptech**.
+
 ![Clubbed home page](docs/images/home.png)
 
 ## Features
